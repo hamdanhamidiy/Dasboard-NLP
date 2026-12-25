@@ -45,9 +45,11 @@ function stack(d: Float32Array, ids: number[], cx: number, cz: number, o: { nx: 
     const layer = Math.floor(k / (o.nx * o.nz));
     const ix = k % o.nx;
     const iz = Math.floor(k / o.nx) % o.nz;
+    // Geseran kecil membuat tumpukannya terasa seperti kertas, bukan balok padat.
+    const jitter = Math.sin(id * 78.233) * 0.5;
     put(d, id, [
-      cx + (ix - (o.nx - 1) / 2) * o.w, (layer + 0.5) * o.h, cz + (iz - (o.nz - 1) / 2) * o.dz, 0,
-      o.w * 0.92, o.h * 0.72, o.dz * 0.82, o.color(id),
+      cx + (ix - (o.nx - 1) / 2) * o.w + jitter * o.w * 0.09, (layer + 0.5) * o.h, cz + (iz - (o.nz - 1) / 2) * o.dz, 0,
+      o.w * (0.82 + jitter * 0.16), o.h * 0.5, o.dz * 0.62, o.color(id),
     ]);
   });
   return Math.ceil(ids.length / (o.nx * o.nz)) * o.h;
@@ -92,7 +94,7 @@ function kelas(): Formation {
   const d = new Float32Array(N * 8);
   const names = ['Negatif', 'Netral', 'Positif'];
   const labels = CLASS_TOTAL.map((n, cls): Label => {
-    const h = stack(d, byClass(cls), (cls - 1) * 2.35, 0, { nx: 2, nz: 9, w: 0.84, dz: 0.2, h: 0.04, color: () => cls + 1 });
+    const h = stack(d, byClass(cls), (cls - 1) * 2.35, 0, { nx: 2, nz: 8, w: 0.8, dz: 0.2, h: 0.036, color: () => cls + 1 });
     return { at: [(cls - 1) * 2.35, h + 0.1, 0], text: int(n), sub: names[cls] };
   });
   return { data: d, wide: { x: 0.23, y: -0.36, scale: 0.9, rx: 0.32, ry: -0.5 }, tall: { x: 0, y: -0.06, scale: 0.52, rx: 0.32, ry: -0.5 }, labels };

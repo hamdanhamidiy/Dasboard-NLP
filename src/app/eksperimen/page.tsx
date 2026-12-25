@@ -18,13 +18,13 @@ export default function Page() {
           <p className="lead">Semuanya diuji dengan {TEST} kalimat yang sama. Makin tinggi menaranya, makin banyak yang ditebak benar.</p>
           <p className="actions"><a className="btn" href="#tabel">Buka tabel lengkap</a></p>
         </div>
-        <p className="legend wrap"><small>Diurutkan menurut weighted F1. Dua menara gelap: FinBERT dan BERT.</small></p>
+        <p className="legend wrap"><small>Diurutkan menurut weighted F1. Dua menara paling terang: FinBERT dan BERT.</small></p>
       </section>
 
       <section className="solid white pad">
         <div className="wrap split">
           <div>
-            <p className="giant">{BELOW_BASELINE.length}<small> dari 26</small></p>
+            <p className="giant"><span data-count>{BELOW_BASELINE.length}</span><small> dari 26</small></p>
             <h2 data-a="lines">Kalah dari tebakan “selalu netral”</h2>
           </div>
           <div>
@@ -55,7 +55,7 @@ export default function Page() {
         </div>
       </section>
 
-      <section className="solid dark pad">
+      <section className="solid blue pad">
         <div className="wrap split">
           <div>
             <h2 data-a="lines">Vektor yang sudah dilatih jauh lebih berguna</h2>

@@ -1,22 +1,32 @@
 import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { N, formation, type FormName, type Label } from './formations';
 
 const VERT = /* glsl */ `
 precision highp sampler2D;
 uniform sampler2D uA, uB;
 uniform mat4 uGA, uGB;
-uniform float uMix, uTime, uScan, uKoranA, uKoranB, uCalm;
+uniform float uMix, uTime, uScan, uKoranA, uKoranB, uCalm, uMirror, uFloorA, uFloorB;
+uniform vec3 uPointer; // xy: NDC, z: kekuatan
 uniform vec3 uPal[5];
 uniform vec4 uKeep[4]; // kotak teks hero dalam NDC: garis di dalamnya mengecil sampai hilang
 attribute vec2 aSeed; // x: jeda acak, y: urutan baca 0..1
-varying vec3 vCol; varying vec3 vN; varying float vDepth;
+varying vec3 vCol; varying vec3 vN; varying vec3 vView; varying float vDepth; varying float vFade;
 vec4 cell(sampler2D t, int i, int k){ int q = i * 2 + k; return texelFetch(t, ivec2(q % 128, q / 128), 0); }
-void place(sampler2D t, mat4 G, float koran, out vec3 p, out vec3 n, out vec3 col){
+void place(sampler2D t, mat4 G, float koran, float hasFloor, out vec3 p, out vec3 n, out vec3 col){
   vec4 a = cell(t, gl_InstanceID, 0), b = cell(t, gl_InstanceID, 1);
   float c = cos(a.w), s = sin(a.w);
   mat3 R = mat3(1.,0.,0., 0.,c,s, 0.,-s,c);
   vec3 at = a.xyz;
   at.y += koran * .16 * sin(at.x * .42 + at.z * .5 - uTime * .7) * (1. - uCalm);
+  // Kursor mengangkat garis di sekitarnya.
+  vec4 q0 = projectionMatrix * viewMatrix * (G * vec4(at, 1.));
+  vec2 away = (q0.xy / q0.w - uPointer.xy) * vec2(1.5, 1.);
+  float near = exp(-dot(away, away) * 16.) * uPointer.z * koran;
+  at.y += near * .9;
   float room = 1.;
   if (koran > .5) {
     vec4 q = projectionMatrix * viewMatrix * (G * vec4(at, 1.));
@@ -26,9 +36,16 @@ void place(sampler2D t, mat4 G, float koran, out vec3 p, out vec3 n, out vec3 co
       room = min(room, smoothstep(.02, .16, max(d.x, d.y)));
     }
   }
-  p = (G * vec4(at + R * (position * b.xyz * room), 1.)).xyz;
+  vec3 lp = at + R * (position * b.xyz * room);
+  // Salinan kedua digambar terbalik sebagai pantulan lantai.
+  if (uMirror > .5) lp = hasFloor > .5 ? vec3(lp.x, -lp.y - .05, lp.z) : vec3(0.);
+  p = (G * vec4(lp, 1.)).xyz;
   n = mat3(G) * (R * normal);
   col = uPal[int(b.w + .5)];
+  // Tiap kalimat sedikit berbeda terangnya, dan cahaya merambat naik di menara.
+  float beat = exp(-pow(fract(at.y * .11 - uTime * .12 * (1. - uCalm)) - .5, 2.) * 90.);
+  col *= mix(.6 + .6 * aSeed.x * aSeed.x + beat * .5 * hasFloor, .5 + .55 * aSeed.x + near * 1.3, koran);
+  if (uMirror > .5) col *= .26 * exp(-at.y * .95);
   // Di lembar koran warna baru muncul setelah garis pemindai lewat.
   float seen = smoothstep(aSeed.y - .01, aSeed.y + .03, uScan);
   float edge = exp(-pow((aSeed.y - uScan) * 26., 2.));
@@ -38,28 +55,43 @@ void main(){
   float m = clamp(uMix * 1.7 - aSeed.x * .7, 0., 1.);
   m = m * m * (3. - 2. * m);
   vec3 pa, pb, na, nb, ca, cb;
-  place(uA, uGA, uKoranA, pa, na, ca);
-  place(uB, uGB, uKoranB, pb, nb, cb);
+  place(uA, uGA, uKoranA, uFloorA, pa, na, ca);
+  place(uB, uGB, uKoranB, uFloorB, pb, nb, cb);
   vec3 p = mix(pa, pb, m);
   float air = sin(m * 3.14159);
   float k = aSeed.x * 40.;
   p += air * vec3(sin(k * 1.7), .55 + .6 * sin(k), cos(k * 2.3)) * .75;
   vN = normalize(mix(na, nb, m) + 1e-4);
-  vCol = mix(ca, cb, m);
+  vCol = mix(ca, cb, m) * (1. + air * .9);
+  vFade = uMirror > .5 ? 1. - air : 1.;
   vec4 mv = viewMatrix * vec4(p, 1.);
   vDepth = -mv.z;
+  vView = normalize(-mv.xyz);
   gl_Position = projectionMatrix * mv;
 }`;
 
 const FRAG = /* glsl */ `
 uniform vec3 uBg;
-varying vec3 vCol; varying vec3 vN; varying float vDepth;
+varying vec3 vCol; varying vec3 vN; varying vec3 vView; varying float vDepth; varying float vFade;
 void main(){
+  if (vFade < .3) discard;
   float l = dot(normalize(vN), normalize(vec3(-.35, .85, .5)));
-  vec3 c = vCol * (.74 + .3 * max(l, 0.)) + .05 * max(l, 0.);
+  float rim = pow(1. - max(dot(normalize(vN), vView), 0.), 3.);
+  vec3 c = vCol * (.42 + .85 * max(l, 0.) + rim * .7);
   c = mix(c, uBg, smoothstep(21., 36., vDepth) * .92);
   gl_FragColor = vec4(c, 1.);
-  #include <colorspace_fragment>
+}`;
+
+/** Langit malam: cahaya biru di belakang susunan garis, plus butiran halus supaya gradasinya tidak bergaris. */
+const SKY = /* glsl */ `
+uniform vec3 uBg, uGlow; uniform vec2 uCentre; uniform float uAspect;
+varying vec2 vUv;
+void main(){
+  vec2 d = (vUv - uCentre) * vec2(uAspect, 1.);
+  float g = exp(-dot(d, d) * 3.2);
+  float low = exp(-pow((vUv.y - .02) * 3.4, 2.)) * .35;
+  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5;
+  gl_FragColor = vec4(mix(uBg, uGlow, g * .62 + low * .5) + n * .004, 1.);
 }`;
 
 const FOV = 28;
@@ -75,16 +107,20 @@ export class Scene {
   private textures = new Map<FormName, THREE.DataTexture>();
   private geometry = new THREE.InstancedBufferGeometry();
   private material: THREE.ShaderMaterial;
+  private mirror: THREE.ShaderMaterial;
+  private sky: THREE.ShaderMaterial;
+  private composer: EffectComposer;
+  private bloom: UnrealBloomPass;
+  private heat = 0;
   private w = 1;
   private h = 1;
-  private scan = 0;
+  private scan = 0.3;
   private pointer = new THREE.Vector2();
   private lean = new THREE.Vector2();
   private vec = new THREE.Vector3();
 
   constructor(canvas: HTMLCanvasElement, private calm: boolean) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
-    this.renderer.setClearColor(0, 0);
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.camera.position.z = DIST;
 
     const box = new THREE.BoxGeometry(1, 1, 1);
@@ -109,15 +145,42 @@ export class Scene {
         uA: { value: null }, uB: { value: null },
         uGA: { value: new THREE.Matrix4() }, uGB: { value: new THREE.Matrix4() },
         uKeep: { value: Array.from({ length: 4 }, () => new THREE.Vector4(9, 9, 9, 9)) },
-        uMix: { value: 0 }, uTime: { value: 0 }, uScan: { value: calm ? 2 : 0 },
+        uMix: { value: 0 }, uTime: { value: 0 }, uScan: { value: calm ? 2 : 0.3 },
+        uMirror: { value: 0 }, uFloorA: { value: 0 }, uFloorB: { value: 0 }, uPointer: { value: new THREE.Vector3() },
         uKoranA: { value: 0 }, uKoranB: { value: 0 }, uCalm: { value: calm ? 1 : 0 },
-        uPal: { value: ['--ink', '--neg', '--neu', '--pos', '--pale'].map(color) },
+        uPal: { value: ['--s-ink', '--s-neg', '--s-neu', '--s-pos', '--s-pale'].map(color) },
         uBg: { value: color('--bg') },
       },
     });
     const mesh = new THREE.Mesh(this.geometry, this.material);
     mesh.frustumCulled = false;
     this.scene.add(mesh);
+
+    // Semua uniform dipakai bersama; hanya penanda cermin yang berbeda.
+    this.mirror = this.material.clone();
+    this.mirror.uniforms = { ...this.material.uniforms, uMirror: { value: 1 } };
+    const reflection = new THREE.Mesh(this.geometry, this.mirror);
+    reflection.frustumCulled = false;
+    this.scene.add(reflection);
+
+    this.sky = new THREE.ShaderMaterial({
+      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 1., 1.); }',
+      fragmentShader: SKY,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: { uBg: { value: color('--bg') }, uGlow: { value: color('--s-glow') }, uCentre: { value: new THREE.Vector2(0.7, 0.5) }, uAspect: { value: 1 } },
+    });
+    const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.sky);
+    backdrop.frustumCulled = false;
+    backdrop.renderOrder = -1;
+    this.scene.add(backdrop);
+
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(this.renderer, target);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.34, 0.6, 0.5);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(this.bloom);
+    this.composer.addPass(new OutputPass());
   }
 
   private texture(name: FormName) {
@@ -136,8 +199,12 @@ export class Scene {
   resize(w: number, h: number) {
     this.w = w;
     this.h = h;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, w < 800 ? 2 : 1.75));
+    const ratio = Math.min(devicePixelRatio, w < 800 ? 1.75 : 1.5);
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
+    this.composer.setPixelRatio(ratio);
+    this.composer.setSize(w, h);
+    this.sky.uniforms.uAspect.value = w / h;
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -153,6 +220,7 @@ export class Scene {
 
   point(x: number, y: number) {
     this.pointer.set(x, y);
+    this.heat = 1;
   }
 
   private group(name: FormName, time: number, out: THREE.Matrix4) {
@@ -184,9 +252,17 @@ export class Scene {
     this.group(to, time, u.uGB.value);
     u.uKoranA.value = from === 'koran' ? 1 : 0;
     u.uKoranB.value = to === 'koran' ? 1 : 0;
+    const hasFloor = (n: FormName) => (n === 'koran' || n === 'vektor' ? 0 : 1);
+    u.uFloorA.value = hasFloor(from);
+    u.uFloorB.value = hasFloor(to);
+    this.heat *= Math.exp(-dt * 0.5);
+    u.uPointer.value.set(this.lean.x, -this.lean.y, this.calm ? 0 : this.heat);
+    const tall = this.w / this.h < 0.95;
+    const cx = (n: FormName) => 0.5 + (tall ? formation(n).tall : formation(n).wide).x;
+    this.sky.uniforms.uCentre.value.set(cx(from) + (cx(to) - cx(from)) * mix, tall ? 0.6 : 0.52);
     u.uMix.value = mix;
     u.uTime.value = time;
-    this.renderer.render(this.scene, this.camera);
+    this.composer.render(dt);
 
     const name = mix < 0.5 ? from : to;
     const alpha = Math.max(0, 1 - Math.min(mix, 1 - mix) * 7);
@@ -201,6 +277,10 @@ export class Scene {
     this.textures.forEach((t) => t.dispose());
     this.geometry.dispose();
     this.material.dispose();
+    this.mirror.dispose();
+    this.sky.dispose();
+    this.bloom.dispose();
+    this.composer.dispose();
     this.renderer.dispose();
   }
 }

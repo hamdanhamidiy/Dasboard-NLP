@@ -101,6 +101,28 @@ export default function Motion() {
           gsap.from(el.children, { autoAlpha: 0, y: 26, duration: 0.8, stagger: Math.min(0.09, 0.6 / el.children.length), ease: 'power3.out', clearProps: 'all', scrollTrigger: { trigger: el, start: 'top 90%', once: true } })
         );
       });
+      ctx.add(() => {
+        // Angka besar menghitung naik sekali saat terlihat.
+        gsap.utils.toArray<HTMLElement>('[data-count]').forEach((el) => {
+          const text = el.textContent ?? '';
+          const places = text.match(/,(\d+)/)?.[1].length ?? 0;
+          const state = { v: 0 };
+          gsap.to(state, {
+            v: parseFloat(text.replace(',', '.')), duration: 0.9, ease: 'power3.out',
+            scrollTrigger: { trigger: el, start: 'top 85%', once: true },
+            onUpdate: () => { el.textContent = state.v.toFixed(places).replace('.', ',') + (text.endsWith('%') ? '%' : ''); },
+            onComplete: () => { el.textContent = text; },
+          });
+        });
+        // Panel besar naik dan melebar saat masuk layar.
+        gsap.utils.toArray<HTMLElement>('.solid.pad').forEach((el) =>
+          gsap.fromTo(el, { clipPath: 'inset(0 4% 0 4% round 72px)' }, { clipPath: 'inset(0 0% 0 0% round 40px)', ease: 'none', scrollTrigger: { trigger: el, start: 'top bottom', end: 'top 35%', scrub: true } })
+        );
+        // Kartu kalimat melayang dengan kecepatan berbeda.
+        gsap.utils.toArray<HTMLElement>('.clip').forEach((el, i) =>
+          gsap.to(el, { y: -90 - i * 70, ease: 'none', scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: 0.6 } })
+        );
+      });
       ScrollTrigger.refresh();
     });
     // Grafik mulai digambar saat terlihat.

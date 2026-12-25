@@ -55,7 +55,7 @@ export default function Stage() {
         const item = items[i];
         el.style.opacity = item ? String(item.alpha) : '0';
         if (!item) return;
-        const x = Math.min(innerWidth - 56, Math.max(56, item.x));
+        const x = Math.min(innerWidth - 74, Math.max(56, item.x));
         el.style.transform = `translate(${x.toFixed(1)}px,${item.y.toFixed(1)}px) translate(-50%,-100%)`;
         const [b, s] = el.children;
         if (b.textContent !== item.label.text) b.textContent = item.label.text;

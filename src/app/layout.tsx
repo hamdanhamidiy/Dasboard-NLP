@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   title: { default: 'Dashboard NLP: sentimen 4.840 kalimat berita keuangan', template: '%s | Dashboard NLP' },
   description: 'Hasil 26 eksperimen klasifikasi sentimen pada Financial PhraseBank, dari Bag of Words sampai FinBERT, lengkap dengan materi dan alat coba.',
 };
-export const viewport: Viewport = { themeColor: '#EDF0F2' };
+export const viewport: Viewport = { themeColor: '#060B1C' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
